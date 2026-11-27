@@ -123,13 +123,13 @@
     </section>
 
     <!-- ======================================================================= -->
-    <!-- 3. HISTORISCHE LANGZEIT-ANALYSE (2020 – 2026)                            -->
+    <!-- 3. HISTORISCHE LANGZEIT-ANALYSE & TARIF-SIMULATOR (2020 – 2026)         -->
     <!-- ======================================================================= -->
     <section class="space-y-4 pt-6 border-t border-slate-800">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 class="text-lg font-semibold text-white">3. Historische Langzeit-Analyse (2020 – 2026)</h2>
-          <p class="text-xs text-slate-400">Monatswerte für Strompreis, Spread, PV-Ertrag (SO/NW) und Arbitrage-Potenzial</p>
+          <h2 class="text-lg font-semibold text-white">3. Historische Langzeit-Analyse & Tarif-Simulator (2020 – 2026)</h2>
+          <p class="text-xs text-slate-400">Monatswerte für Strompreis, Spread, PV-Ertrag (SO/NW) sowie Wirtschaftlichkeits-Check</p>
         </div>
         <div class="flex items-center gap-2">
           <label for="year-filter" class="text-xs text-slate-400">Jahr filtern:</label>
@@ -139,6 +139,55 @@
         </div>
       </div>
 
+      <!-- INTERAKTIVER TARIF-VERGLEICHS-RECHNER -->
+      <div class="bg-slate-900/90 border border-sky-500/30 rounded-xl p-5 space-y-4 shadow-lg shadow-sky-950/20">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h3 class="text-sm font-semibold text-sky-300 flex items-center gap-2">
+              ⚖️ Tarif-Check: Festpreis vs. Dynamischer Tarif (inkl. PV/WP-Lastprofil & EcoFlow-Arbitrage)
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Gewichtet deinen Jahres-Netzbezug realistisch nach Heiz-/PV-Saison (Winter hoch, Sommer niedrig) und zieht den Speicher-Arbitrage-Gewinn ab.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-end gap-3">
+            <div>
+              <label for="sim-kwh" class="block text-[11px] text-slate-400 mb-1">Jahres-Netzbezug (kWh)</label>
+              <input type="number" id="sim-kwh" value="6000" min="500" max="50000" step="100" oninput="renderHistorical()"
+                class="w-36 bg-slate-950 border border-slate-700 text-sm text-white rounded-lg px-3 py-1.5 focus:outline-none focus:border-sky-500" />
+            </div>
+            <div>
+              <label for="sim-fixed-ct" class="block text-[11px] text-slate-400 mb-1">Vergleichs-Festpreis (ct/kWh)</label>
+              <input type="number" id="sim-fixed-ct" value="36.76" min="5" max="100" step="0.1" oninput="renderHistorical()"
+                class="w-36 bg-slate-950 border border-slate-700 text-sm text-white rounded-lg px-3 py-1.5 focus:outline-none focus:border-sky-500" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Ergebnis-Banner + 3 Vergleichs-Kacheln -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-800/80">
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5">
+            <div class="text-xs text-slate-400">Kosten Festpreis (<span id="sim-lbl-fixed-rate">36,76</span> ct)</div>
+            <div id="sim-cost-fixed" class="text-xl font-bold text-slate-200 mt-1">–</div>
+            <div id="sim-kwh-period" class="text-[11px] text-slate-500 mt-0.5">–</div>
+          </div>
+
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5">
+            <div class="text-xs text-slate-400">Kosten Dynamisch (netto nach Arbitrage)</div>
+            <div id="sim-cost-dyn" class="text-xl font-bold text-sky-400 mt-1">–</div>
+            <div id="sim-arbitrage-bonus" class="text-[11px] text-emerald-400/90 mt-0.5">–</div>
+          </div>
+
+          <div id="sim-verdict-card" class="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5">
+            <div class="text-xs text-slate-400">Fazit im gewählten Zeitraum</div>
+            <div id="sim-verdict-title" class="text-lg font-bold mt-1">–</div>
+            <div id="sim-verdict-sub" class="text-[11px] text-slate-400 mt-0.5">–</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Historische KPI-Kacheln -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <div class="text-xs text-slate-400">Ø Bruttopreis</div>
@@ -162,12 +211,14 @@
         </div>
       </div>
 
+      <!-- Historischer Chart -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
         <div class="h-80">
           <canvas id="historicalChart"></canvas>
         </div>
       </div>
 
+      <!-- Monatstabelle -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
         <div class="overflow-x-auto max-h-96">
           <table class="w-full text-left text-xs">
@@ -181,6 +232,7 @@
                 <th class="px-4 py-3 text-right">PV NW (kWh)</th>
                 <th class="px-4 py-3 text-right">PV Gesamt (kWh)</th>
                 <th class="px-4 py-3 text-right">Ladestunden</th>
+                <th class="px-4 py-3 text-right">Diff. Dyn. vs. Fest</th>
               </tr>
             </thead>
             <tbody id="monthly-table-body" class="divide-y divide-slate-800 text-slate-300"></tbody>
@@ -206,7 +258,6 @@
         </div>
       </div>
 
-      <!-- Dunkelflauten KPI-Kacheln -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <div class="text-xs text-slate-400">Dunkelflauten-Tage</div>
@@ -221,7 +272,7 @@
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <div class="text-xs text-slate-400">Ø PV-Ertrag an DF-Tagen</div>
           <div id="df-kpi-avg-pv" class="text-2xl font-bold text-amber-400 mt-1">–</div>
-          <div class="text-xs text-slate-500 mt-1">Speicher-Defizit (10,2 kWh)</div>
+          <div id="df-kpi-avg-pv-sub" class="text-xs text-slate-500 mt-1">Speicher-Defizit (10,2 kWh)</div>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <div class="text-xs text-slate-400">Ø Tages-Spread (Arbitrage)</div>
@@ -230,14 +281,12 @@
         </div>
       </div>
 
-      <!-- Jahresübersicht Dunkelflauten Chart -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
         <div class="h-64">
           <canvas id="dfYearChart"></canvas>
         </div>
       </div>
 
-      <!-- Interaktive Dunkelflauten-Tabelle -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
         <div class="px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
           <span class="text-xs text-slate-400">💡 Tipp: Klicke auf eine Zeile, um den Tag direkt oben im <strong>48h-Historien-Chart</strong> zu öffnen.</span>
@@ -266,6 +315,22 @@
   <script>
     const SUPABASE_URL = "https://oshdvopicmyfeprbwnei.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mJ-VtvdQZ7004b08VZoC5w_CZulviza";
+
+    // Saisonale Gewichtung für Netzbezug mit 10,81 kWp PV + 10,2 kWh Speicher + Wärmepumpe (Summe = 1.00)
+    const MONTHLY_GRID_WEIGHTS = {
+      1: 0.16,  // Jan (hoher WP-Bedarf, wenig PV)
+      2: 0.13,  // Feb
+      3: 0.08,  // Mär
+      4: 0.04,  // Apr
+      5: 0.02,  // Mai (fast autark)
+      6: 0.015, // Jun
+      7: 0.015, // Jul
+      8: 0.02,  // Aug
+      9: 0.04,  // Sep
+      10: 0.11, // Okt
+      11: 0.17, // Nov
+      12: 0.20  // Dez (höchster Netzbezug)
+    };
 
     let monthlyData = [];
     let dfData = [];
@@ -335,7 +400,7 @@
         renderHistorical48h(data, picker.value);
       } catch (err) {
         const errorBox = document.getElementById("error-box");
-        errorBox.textContent = `Fehler bei 48h-Historie: ${err.message}. Wurde die View v_dashboard_history_48h in Supabase angelegt?`;
+        errorBox.textContent = `Fehler bei 48h-Historie: ${err.message}`;
         errorBox.classList.remove("hidden");
       }
     }
@@ -372,7 +437,7 @@
         statusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
       } catch (err) {
         console.error(err);
-        errorBox.textContent = `Verbindungsfehler: ${err.message}. Prüfe, ob alle Views (inkl. v_dashboard_dunkelflauten) in Supabase angelegt sind.`;
+        errorBox.textContent = `Verbindungsfehler: ${err.message}`;
         errorBox.classList.remove("hidden");
         statusBadge.textContent = "Verbindungsfehler";
         statusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30";
@@ -514,6 +579,67 @@
       const filtered = selectedYear === "ALL" ? monthlyData : monthlyData.filter(r => String(r.jahr) === selectedYear);
       if (!filtered.length) return;
 
+      // Tarif-Simulator Eingaben auslesen
+      const annualKwh = Math.max(0, Number(document.getElementById("sim-kwh").value) || 0);
+      const fixedCt = Math.max(0, Number(document.getElementById("sim-fixed-ct").value) || 0);
+      document.getElementById("sim-lbl-fixed-rate").textContent = fixedCt.toFixed(2).replace(".", ",");
+
+      let totalSimKwh = 0;
+      let totalCostFixedEur = 0;
+      let totalCostDynGrossEur = 0;
+      let totalArbitrageSavingsEur = 0;
+
+      const enrichedRows = filtered.map(r => {
+        const weight = MONTHLY_GRID_WEIGHTS[r.monat] || (1 / 12);
+        const monthKwh = annualKwh * weight;
+        const costFixed = (monthKwh * fixedCt) / 100;
+        const costDynRaw = (monthKwh * Number(r.avg_brutto_ct)) / 100;
+        // Arbitrage-Vorteil durch EcoFlow-Speicher: ca. 3 kW Ladeleistung * Ladestunden * (Spread * 0.5) * 0.85 Wirkungsgrad
+        const arbitrageSaving = (Number(r.lade_stunden || 0) * 3.0 * (Number(r.avg_spread_ct || 0) * 0.5) * 0.85) / 100;
+        const costDynNet = Math.max(0, costDynRaw - arbitrageSaving);
+        const diffEur = costDynNet - costFixed; // Negativ = Dynamisch ist günstiger
+
+        totalSimKwh += monthKwh;
+        totalCostFixedEur += costFixed;
+        totalCostDynGrossEur += costDynRaw;
+        totalArbitrageSavingsEur += arbitrageSaving;
+
+        return { ...r, monthKwh, costFixed, costDynNet, arbitrageSaving, diffEur };
+      });
+
+      const totalCostDynNetEur = Math.max(0, totalCostDynGrossEur - totalArbitrageSavingsEur);
+      const totalDiffEur = totalCostDynNetEur - totalCostFixedEur;
+
+      // Simulator-Kacheln aktualisieren
+      document.getElementById("sim-cost-fixed").textContent = `${totalCostFixedEur.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+      document.getElementById("sim-kwh-period").textContent = `Basis: ${Math.round(totalSimKwh).toLocaleString("de-DE")} kWh in ${filtered.length} Monaten`;
+
+      document.getElementById("sim-cost-dyn").textContent = `${totalCostDynNetEur.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+      document.getElementById("sim-arbitrage-bonus").textContent = `Inkl. −${totalArbitrageSavingsEur.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € EcoFlow-Arbitrage-Vorteil`;
+
+      const verdictCard = document.getElementById("sim-verdict-card");
+      const verdictTitle = document.getElementById("sim-verdict-title");
+      const verdictSub = document.getElementById("sim-verdict-sub");
+
+      if (totalDiffEur < -0.5) {
+        const saved = Math.abs(totalDiffEur);
+        verdictCard.className = "bg-emerald-950/40 border border-emerald-500/40 rounded-lg p-3.5";
+        verdictTitle.className = "text-lg font-bold text-emerald-400 mt-1";
+        verdictTitle.textContent = `Dynamisch günstiger (−${saved.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €)`;
+        verdictSub.textContent = `Effektiv ${(totalSimKwh > 0 ? (totalCostDynNetEur * 100 / totalSimKwh) : 0).toFixed(2)} ct/kWh statt ${fixedCt.toFixed(2)} ct/kWh`;
+      } else if (totalDiffEur > 0.5) {
+        verdictCard.className = "bg-amber-950/40 border border-amber-500/40 rounded-lg p-3.5";
+        verdictTitle.className = "text-lg font-bold text-amber-400 mt-1";
+        verdictTitle.textContent = `Festpreis günstiger (−${totalDiffEur.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €)`;
+        verdictSub.textContent = `Dynamisch lag effektiv bei ${(totalSimKwh > 0 ? (totalCostDynNetEur * 100 / totalSimKwh) : 0).toFixed(2)} ct/kWh`;
+      } else {
+        verdictCard.className = "bg-slate-950/70 border border-slate-700 rounded-lg p-3.5";
+        verdictTitle.className = "text-lg font-bold text-slate-200 mt-1";
+        verdictTitle.textContent = "Nahezu Gleichstand (±0 €)";
+        verdictSub.textContent = "Beide Tarife liegen praktisch gleichauf";
+      }
+
+      // Historische KPI-Kacheln
       const avgPrice = filtered.reduce((s, r) => s + Number(r.avg_brutto_ct), 0) / filtered.length;
       const minPrice = Math.min(...filtered.map(r => Number(r.min_brutto_ct)));
       const maxPrice = Math.max(...filtered.map(r => Number(r.max_brutto_ct)));
@@ -531,6 +657,7 @@
       document.getElementById("hist-charge-sum").textContent = `${sumCharge.toLocaleString("de-DE")} Std.`;
       document.getElementById("hist-charge-kwh").textContent = `≈ ${Math.round(sumCharge * 3).toLocaleString("de-DE")} kWh Netzbezug (bei 3 kW)`;
 
+      // Chart
       const labels = filtered.map(r => r.jahr_monat);
       if (historicalChartInstance) historicalChartInstance.destroy();
       const ctx = document.getElementById("historicalChart").getContext("2d");
@@ -579,19 +706,25 @@
         }
       });
 
+      // Monatstabelle mit Tarif-Differenz
       const tbody = document.getElementById("monthly-table-body");
-      tbody.innerHTML = [...filtered].reverse().map(r => `
-        <tr class="hover:bg-slate-800/50">
-          <td class="px-4 py-2.5 font-medium text-white">${r.jahr_monat}</td>
-          <td class="px-4 py-2.5 text-right">${Number(r.avg_brutto_ct).toFixed(2)} ct</td>
-          <td class="px-4 py-2.5 text-right text-slate-400">${Number(r.min_brutto_ct).toFixed(1)} / ${Number(r.max_brutto_ct).toFixed(1)}</td>
-          <td class="px-4 py-2.5 text-right text-sky-400">${Number(r.avg_spread_ct).toFixed(2)} ct</td>
-          <td class="px-4 py-2.5 text-right">${Number(r.pv_so_kwh).toFixed(0)}</td>
-          <td class="px-4 py-2.5 text-right">${Number(r.pv_nw_kwh).toFixed(0)}</td>
-          <td class="px-4 py-2.5 text-right text-yellow-400 font-medium">${Number(r.pv_gesamt_kwh).toFixed(0)}</td>
-          <td class="px-4 py-2.5 text-right text-emerald-400 font-medium">${r.lade_stunden}</td>
-        </tr>
-      `).join("");
+      tbody.innerHTML = [...enrichedRows].reverse().map(r => {
+        const diffColor = r.diffEur < 0 ? "text-emerald-400" : "text-rose-400";
+        const diffSign = r.diffEur > 0 ? "+" : "";
+        return `
+          <tr class="hover:bg-slate-800/50">
+            <td class="px-4 py-2.5 font-medium text-white">${r.jahr_monat}</td>
+            <td class="px-4 py-2.5 text-right">${Number(r.avg_brutto_ct).toFixed(2)} ct</td>
+            <td class="px-4 py-2.5 text-right text-slate-400">${Number(r.min_brutto_ct).toFixed(1)} / ${Number(r.max_brutto_ct).toFixed(1)}</td>
+            <td class="px-4 py-2.5 text-right text-sky-400">${Number(r.avg_spread_ct).toFixed(2)} ct</td>
+            <td class="px-4 py-2.5 text-right">${Number(r.pv_so_kwh).toFixed(0)}</td>
+            <td class="px-4 py-2.5 text-right">${Number(r.pv_nw_kwh).toFixed(0)}</td>
+            <td class="px-4 py-2.5 text-right text-yellow-400 font-medium">${Number(r.pv_gesamt_kwh).toFixed(0)}</td>
+            <td class="px-4 py-2.5 text-right text-emerald-400 font-medium">${r.lade_stunden}</td>
+            <td class="px-4 py-2.5 text-right font-semibold ${diffColor}">${diffSign}${r.diffEur.toFixed(2)} €</td>
+          </tr>
+        `;
+      }).join("");
     }
 
     function renderDunkelflauten() {
@@ -622,7 +755,6 @@
       document.getElementById("df-kpi-avg-pv").textContent = `${avgPv.toFixed(2)} kWh/Tag`;
       document.getElementById("df-kpi-avg-spread").textContent = `${avgSpread.toFixed(2)} ct/kWh`;
 
-      // Jahresverteilung Chart (immer über alle Jahre zur besseren Einordnung)
       const allYears = [...new Set(dfData.map(r => r.jahr))].sort((a, b) => a - b);
       const classicPerYear = allYears.map(y => dfData.filter(r => r.jahr === y && r.status !== "Extreme Dunkelflaute").length);
       const extremePerYear = allYears.map(y => dfData.filter(r => r.jahr === y && r.status === "Extreme Dunkelflaute").length);
@@ -659,7 +791,6 @@
         }
       });
 
-      // Tabelle rendern
       const tbody = document.getElementById("df-table-body");
       tbody.innerHTML = filtered.map(r => {
         const badgeClass = r.status === "Extreme Dunkelflaute"
