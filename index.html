@@ -250,4 +250,438 @@
                 <th class="px-4 py-3">Einstufung</th>
                 <th class="px-4 py-3 text-right">PV-Ertrag (kWh)</th>
                 <th class="px-4 py-3 text-right">Ø Preis (ct)</th>
-                <th class="px-4 py-3 text-right">Min / Max
+                <th class="px-4 py-3 text-right">Min / Max (ct)</th>
+                <th class="px-4 py-3 text-right">Spread (ct)</th>
+                <th class="px-4 py-3 text-right">Aktion</th>
+              </tr>
+            </thead>
+            <tbody id="df-table-body" class="divide-y divide-slate-800 text-slate-300"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const SUPABASE_URL = "https://oshdvopicmyfeprbwnei.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mJ-VtvdQZ7004b08VZoC5w_CZulviza";
+
+    let monthlyData = [];
+    let dfData = [];
+    let forecastChartInstance = null;
+    let history48ChartInstance = null;
+    let historicalChartInstance = null;
+    let dfYearChartInstance = null;
+
+    async function fetchSupabaseQuery(endpointWithQuery) {
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/${endpointWithQuery}`, {
+        headers: {
+          "apikey": SUPABASE_PUBLISHABLE_KEY,
+          "Authorization": `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          "Content-Type": "application/json"
+        }
+      });
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Fehler beim Abruf (${response.status}): ${errText}`);
+      }
+      return await response.json();
+    }
+
+    function initDefaultHistDate() {
+      const picker = document.getElementById("hist-date-picker");
+      if (!picker.value) {
+        const d = new Date();
+        d.setDate(d.getDate() - 2);
+        picker.value = d.toISOString().split("T")[0];
+      }
+      const maxDate = new Date();
+      maxDate.setDate(maxDate.getDate() + 1);
+      picker.max = maxDate.toISOString().split("T")[0];
+    }
+
+    function shiftHistDate(days) {
+      const picker = document.getElementById("hist-date-picker");
+      if (!picker.value) return;
+      const d = new Date(picker.value + "T12:00:00");
+      d.setDate(d.getDate() + days);
+      const newStr = d.toISOString().split("T")[0];
+      if (newStr >= picker.min && (!picker.max || newStr <= picker.max)) {
+        picker.value = newStr;
+        loadHistorical48h();
+      }
+    }
+
+    function jumpToHistDate(dateStr) {
+      const picker = document.getElementById("hist-date-picker");
+      picker.value = dateStr;
+      loadHistorical48h();
+      document.getElementById("section-hist48").scrollIntoView({ behavior: "smooth" });
+    }
+
+    async function loadHistorical48h() {
+      const picker = document.getElementById("hist-date-picker");
+      if (!picker.value) return;
+
+      const startStr = `${picker.value}T00:00:00`;
+      const endObj = new Date(picker.value + "T12:00:00");
+      endObj.setDate(endObj.getDate() + 2);
+      const endStr = `${endObj.toISOString().split("T")[0]}T00:00:00`;
+
+      try {
+        const query = `v_dashboard_history_48h?select=*&timestamp_local=gte.${startStr}&timestamp_local=lt.${endStr}&order=timestamp_local.asc`;
+        const data = await fetchSupabaseQuery(query);
+        renderHistorical48h(data, picker.value);
+      } catch (err) {
+        const errorBox = document.getElementById("error-box");
+        errorBox.textContent = `Fehler bei 48h-Historie: ${err.message}. Wurde die View v_dashboard_history_48h in Supabase angelegt?`;
+        errorBox.classList.remove("hidden");
+      }
+    }
+
+    async function loadAllData() {
+      const statusBadge = document.getElementById("status-badge");
+      const errorBox = document.getElementById("error-box");
+      errorBox.classList.add("hidden");
+      statusBadge.textContent = "Synchronisiere...";
+      statusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30";
+
+      initDefaultHistDate();
+
+      try {
+        const [forecast, monthly, dunkelflauten] = await Promise.all([
+          fetchSupabaseQuery("v_dashboard_forecast?select=*"),
+          fetchSupabaseQuery("v_dashboard_monthly?select=*"),
+          fetchSupabaseQuery("v_dashboard_dunkelflauten?select=*")
+        ]);
+
+        monthlyData = monthly;
+        dfData = dunkelflauten;
+
+        populateYearFilter(monthlyData, "year-filter");
+        populateYearFilter(dfData, "df-year-filter");
+
+        renderForecast(forecast);
+        renderHistorical();
+        renderDunkelflauten();
+        await loadHistorical48h();
+
+        const nowStr = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+        statusBadge.textContent = `Verbunden • Stand ${nowStr} Uhr`;
+        statusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+      } catch (err) {
+        console.error(err);
+        errorBox.textContent = `Verbindungsfehler: ${err.message}. Prüfe, ob alle Views (inkl. v_dashboard_dunkelflauten) in Supabase angelegt sind.`;
+        errorBox.classList.remove("hidden");
+        statusBadge.textContent = "Verbindungsfehler";
+        statusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30";
+      }
+    }
+
+    function build48hChartConfig(data) {
+      const labels = data.map(r => {
+        const d = new Date(r.timestamp_local);
+        return `${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${String(d.getHours()).padStart(2, "0")}:00`;
+      });
+      const prices = data.map(r => Number(r.total_price_ct_kwh));
+      const pvYields = data.map(r => Number(r.est_yield_total_kwh || 0));
+      const barColors = data.map(r => Number(r.charge_recommended) === 1 ? "rgba(16, 185, 129, 0.85)" : "rgba(56, 189, 248, 0.65)");
+
+      return {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Bruttopreis (ct/kWh) [Grün = EcoFlow-Ladeslot]",
+              data: prices,
+              backgroundColor: barColors,
+              borderRadius: 4,
+              yAxisID: "y"
+            },
+            {
+              type: "line",
+              label: "PV-Ertrag / Prognose (kWh/h)",
+              data: pvYields,
+              borderColor: "#facc15",
+              backgroundColor: "rgba(250, 204, 21, 0.15)",
+              fill: true,
+              tension: 0.3,
+              pointRadius: 2,
+              yAxisID: "y1"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: {
+            x: { ticks: { color: "#94a3b8", maxRotation: 45, minRotation: 45 }, grid: { color: "rgba(148, 163, 184, 0.08)" } },
+            y: { position: "left", title: { display: true, text: "ct/kWh", color: "#94a3b8" }, ticks: { color: "#94a3b8" }, grid: { color: "rgba(148, 163, 184, 0.1)" } },
+            y1: { position: "right", title: { display: true, text: "PV (kWh)", color: "#facc15" }, ticks: { color: "#facc15" }, grid: { drawOnChartArea: false } }
+          }
+        }
+      };
+    }
+
+    function renderForecast(data) {
+      if (!data || data.length === 0) return;
+
+      const now = new Date();
+      const currentHourRow = data.find(r => new Date(r.timestamp_local) >= new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours())) || data[0];
+
+      document.getElementById("kpi-current-price").textContent = `${Number(currentHourRow.total_price_ct_kwh).toFixed(2)} ct/kWh`;
+      document.getElementById("kpi-current-time").textContent = `Stunde ab ${new Date(currentHourRow.timestamp_local).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
+
+      const minRow = data.reduce((min, r) => Number(r.total_price_ct_kwh) < Number(min.total_price_ct_kwh) ? r : min, data[0]);
+      document.getElementById("kpi-min-price").textContent = `${Number(minRow.total_price_ct_kwh).toFixed(2)} ct/kWh`;
+      document.getElementById("kpi-min-time").textContent = new Date(minRow.timestamp_local).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + " Uhr";
+
+      const maxSpread = Math.max(...data.map(r => Number(r.daily_spread_ct_kwh || 0)));
+      document.getElementById("kpi-max-spread").textContent = `${maxSpread.toFixed(2)} ct/kWh`;
+
+      const chargeRows = data.filter(r => Number(r.charge_recommended) === 1);
+      document.getElementById("kpi-charge-hours").textContent = `${chargeRows.length} Std.`;
+      document.getElementById("kpi-next-charge").textContent = chargeRows.length > 0
+        ? `Nächster Slot: ${new Date(chargeRows[0].timestamp_local).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" })} Uhr`
+        : "Aktuell keine Netzladung nötig";
+
+      if (forecastChartInstance) forecastChartInstance.destroy();
+      const ctx = document.getElementById("forecastChart").getContext("2d");
+      forecastChartInstance = new Chart(ctx, build48hChartConfig(data));
+    }
+
+    function renderHistorical48h(data, startDateStr) {
+      if (!data || data.length === 0) {
+        document.getElementById("hist48-avg-price").textContent = "Keine Daten";
+        document.getElementById("hist48-date-range").textContent = `Für ${startDateStr} liegen keine Einträge vor`;
+        document.getElementById("hist48-min-price").textContent = "–";
+        document.getElementById("hist48-min-time").textContent = "–";
+        document.getElementById("hist48-max-spread").textContent = "–";
+        document.getElementById("hist48-pv-sum").textContent = "–";
+        document.getElementById("hist48-charge-hours").textContent = "–";
+        document.getElementById("hist48-next-charge").textContent = "–";
+        if (history48ChartInstance) history48ChartInstance.destroy();
+        return;
+      }
+
+      const avgPrice = data.reduce((s, r) => s + Number(r.total_price_ct_kwh), 0) / data.length;
+      const startDisp = new Date(data[0].timestamp_local).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+      const endDisp = new Date(data[data.length - 1].timestamp_local).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+      document.getElementById("hist48-avg-price").textContent = `${avgPrice.toFixed(2)} ct/kWh`;
+      document.getElementById("hist48-date-range").textContent = `${startDisp} – ${endDisp} (${data.length} Std.)`;
+
+      const minRow = data.reduce((min, r) => Number(r.total_price_ct_kwh) < Number(min.total_price_ct_kwh) ? r : min, data[0]);
+      document.getElementById("hist48-min-price").textContent = `${Number(minRow.total_price_ct_kwh).toFixed(2)} ct/kWh`;
+      document.getElementById("hist48-min-time").textContent = new Date(minRow.timestamp_local).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " Uhr";
+
+      const maxSpread = Math.max(...data.map(r => Number(r.daily_spread_ct_kwh || 0)));
+      const sumPv = data.reduce((s, r) => s + Number(r.est_yield_total_kwh || 0), 0);
+      document.getElementById("hist48-max-spread").textContent = `${maxSpread.toFixed(2)} ct/kWh`;
+      document.getElementById("hist48-pv-sum").textContent = `PV-Ertrag 48h: ${sumPv.toFixed(1)} kWh`;
+
+      const chargeRows = data.filter(r => Number(r.charge_recommended) === 1);
+      document.getElementById("hist48-charge-hours").textContent = `${chargeRows.length} Std.`;
+      document.getElementById("hist48-next-charge").textContent = chargeRows.length > 0
+        ? `Erster Slot: ${new Date(chargeRows[0].timestamp_local).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} Uhr`
+        : "Kein Netzbezug ausgelöst";
+
+      if (history48ChartInstance) history48ChartInstance.destroy();
+      const ctx = document.getElementById("history48Chart").getContext("2d");
+      history48ChartInstance = new Chart(ctx, build48hChartConfig(data));
+    }
+
+    function populateYearFilter(data, elementId) {
+      const select = document.getElementById(elementId);
+      if (!data || data.length === 0) return;
+      const currentVal = select.value;
+      const years = [...new Set(data.map(r => r.jahr))].sort((a, b) => b - a);
+      select.innerHTML = `<option value="ALL">Alle Jahre (${years[years.length - 1]}–${years[0]})</option>`;
+      years.forEach(y => {
+        const opt = document.createElement("option");
+        opt.value = y;
+        opt.textContent = `Jahr ${y}`;
+        select.appendChild(opt);
+      });
+      if ([...select.options].some(o => o.value === currentVal)) select.value = currentVal;
+    }
+
+    function renderHistorical() {
+      const selectedYear = document.getElementById("year-filter").value;
+      const filtered = selectedYear === "ALL" ? monthlyData : monthlyData.filter(r => String(r.jahr) === selectedYear);
+      if (!filtered.length) return;
+
+      const avgPrice = filtered.reduce((s, r) => s + Number(r.avg_brutto_ct), 0) / filtered.length;
+      const minPrice = Math.min(...filtered.map(r => Number(r.min_brutto_ct)));
+      const maxPrice = Math.max(...filtered.map(r => Number(r.max_brutto_ct)));
+      const avgSpread = filtered.reduce((s, r) => s + Number(r.avg_spread_ct), 0) / filtered.length;
+      const sumPvTotal = filtered.reduce((s, r) => s + Number(r.pv_gesamt_kwh || 0), 0);
+      const sumPvSo = filtered.reduce((s, r) => s + Number(r.pv_so_kwh || 0), 0);
+      const sumPvNw = filtered.reduce((s, r) => s + Number(r.pv_nw_kwh || 0), 0);
+      const sumCharge = filtered.reduce((s, r) => s + Number(r.lade_stunden || 0), 0);
+
+      document.getElementById("hist-avg-price").textContent = `${avgPrice.toFixed(2)} ct/kWh`;
+      document.getElementById("hist-minmax-price").textContent = `Min: ${minPrice.toFixed(1)} ct • Max: ${maxPrice.toFixed(1)} ct`;
+      document.getElementById("hist-avg-spread").textContent = `${avgSpread.toFixed(2)} ct/kWh`;
+      document.getElementById("hist-pv-total").textContent = `${Math.round(sumPvTotal).toLocaleString("de-DE")} kWh`;
+      document.getElementById("hist-pv-split").textContent = `SO: ${Math.round(sumPvSo).toLocaleString("de-DE")} • NW: ${Math.round(sumPvNw).toLocaleString("de-DE")} kWh`;
+      document.getElementById("hist-charge-sum").textContent = `${sumCharge.toLocaleString("de-DE")} Std.`;
+      document.getElementById("hist-charge-kwh").textContent = `≈ ${Math.round(sumCharge * 3).toLocaleString("de-DE")} kWh Netzbezug (bei 3 kW)`;
+
+      const labels = filtered.map(r => r.jahr_monat);
+      if (historicalChartInstance) historicalChartInstance.destroy();
+      const ctx = document.getElementById("historicalChart").getContext("2d");
+      historicalChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "PV-Ertrag Monat (kWh)",
+              data: filtered.map(r => Number(r.pv_gesamt_kwh)),
+              backgroundColor: "rgba(250, 204, 21, 0.55)",
+              borderRadius: 4,
+              yAxisID: "y1"
+            },
+            {
+              type: "line",
+              label: "Ø Bruttopreis (ct/kWh)",
+              data: filtered.map(r => Number(r.avg_brutto_ct)),
+              borderColor: "#38bdf8",
+              tension: 0.25,
+              pointRadius: 2,
+              yAxisID: "y"
+            },
+            {
+              type: "line",
+              label: "Ø Tages-Spread (ct/kWh)",
+              data: filtered.map(r => Number(r.avg_spread_ct)),
+              borderColor: "#10b981",
+              tension: 0.25,
+              pointRadius: 2,
+              yAxisID: "y"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: {
+            x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148, 163, 184, 0.08)" } },
+            y: { position: "left", title: { display: true, text: "ct/kWh", color: "#94a3b8" }, ticks: { color: "#94a3b8" }, grid: { color: "rgba(148, 163, 184, 0.1)" } },
+            y1: { position: "right", title: { display: true, text: "PV (kWh/Monat)", color: "#facc15" }, ticks: { color: "#facc15" }, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      const tbody = document.getElementById("monthly-table-body");
+      tbody.innerHTML = [...filtered].reverse().map(r => `
+        <tr class="hover:bg-slate-800/50">
+          <td class="px-4 py-2.5 font-medium text-white">${r.jahr_monat}</td>
+          <td class="px-4 py-2.5 text-right">${Number(r.avg_brutto_ct).toFixed(2)} ct</td>
+          <td class="px-4 py-2.5 text-right text-slate-400">${Number(r.min_brutto_ct).toFixed(1)} / ${Number(r.max_brutto_ct).toFixed(1)}</td>
+          <td class="px-4 py-2.5 text-right text-sky-400">${Number(r.avg_spread_ct).toFixed(2)} ct</td>
+          <td class="px-4 py-2.5 text-right">${Number(r.pv_so_kwh).toFixed(0)}</td>
+          <td class="px-4 py-2.5 text-right">${Number(r.pv_nw_kwh).toFixed(0)}</td>
+          <td class="px-4 py-2.5 text-right text-yellow-400 font-medium">${Number(r.pv_gesamt_kwh).toFixed(0)}</td>
+          <td class="px-4 py-2.5 text-right text-emerald-400 font-medium">${r.lade_stunden}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderDunkelflauten() {
+      const selectedYear = document.getElementById("df-year-filter").value;
+      const filtered = selectedYear === "ALL" ? dfData : dfData.filter(r => String(r.jahr) === selectedYear);
+
+      if (!filtered || filtered.length === 0) {
+        document.getElementById("df-kpi-count").textContent = "0 Tage";
+        document.getElementById("df-kpi-extreme").textContent = "Davon extrem: 0";
+        document.getElementById("df-kpi-max-price").textContent = "–";
+        document.getElementById("df-kpi-max-date").textContent = "–";
+        document.getElementById("df-kpi-avg-pv").textContent = "–";
+        document.getElementById("df-kpi-avg-spread").textContent = "–";
+        document.getElementById("df-table-body").innerHTML = "";
+        return;
+      }
+
+      const extremeCount = filtered.filter(r => r.status === "Extreme Dunkelflaute").length;
+      document.getElementById("df-kpi-count").textContent = `${filtered.length} Tage`;
+      document.getElementById("df-kpi-extreme").textContent = `Davon extrem: ${extremeCount} Tage`;
+
+      const maxRow = filtered.reduce((max, r) => Number(r.max_brutto_ct) > Number(max.max_brutto_ct) ? r : max, filtered[0]);
+      document.getElementById("df-kpi-max-price").textContent = `${Number(maxRow.max_brutto_ct).toFixed(2)} ct/kWh`;
+      document.getElementById("df-kpi-max-date").textContent = `Am ${new Date(maxRow.datum + "T12:00:00").toLocaleDateString("de-DE")}`;
+
+      const avgPv = filtered.reduce((s, r) => s + Number(r.pv_tag_kwh), 0) / filtered.length;
+      const avgSpread = filtered.reduce((s, r) => s + Number(r.spread_ct), 0) / filtered.length;
+      document.getElementById("df-kpi-avg-pv").textContent = `${avgPv.toFixed(2)} kWh/Tag`;
+      document.getElementById("df-kpi-avg-spread").textContent = `${avgSpread.toFixed(2)} ct/kWh`;
+
+      // Jahresverteilung Chart (immer über alle Jahre zur besseren Einordnung)
+      const allYears = [...new Set(dfData.map(r => r.jahr))].sort((a, b) => a - b);
+      const classicPerYear = allYears.map(y => dfData.filter(r => r.jahr === y && r.status !== "Extreme Dunkelflaute").length);
+      const extremePerYear = allYears.map(y => dfData.filter(r => r.jahr === y && r.status === "Extreme Dunkelflaute").length);
+
+      if (dfYearChartInstance) dfYearChartInstance.destroy();
+      const ctx = document.getElementById("dfYearChart").getContext("2d");
+      dfYearChartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: allYears,
+          datasets: [
+            {
+              label: "Klassische Dunkelflaute (PV < 6 kWh, Ø ≥ 32 ct)",
+              data: classicPerYear,
+              backgroundColor: "rgba(251, 146, 60, 0.75)",
+              borderRadius: 4
+            },
+            {
+              label: "Extreme Dunkelflaute (PV < 4 kWh, Peak ≥ 40 ct)",
+              data: extremePerYear,
+              backgroundColor: "rgba(244, 63, 94, 0.85)",
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: {
+            x: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "rgba(148, 163, 184, 0.08)" } },
+            y: { stacked: true, title: { display: true, text: "Anzahl Tage", color: "#94a3b8" }, ticks: { color: "#94a3b8", stepSize: 5 }, grid: { color: "rgba(148, 163, 184, 0.1)" } }
+          }
+        }
+      });
+
+      // Tabelle rendern
+      const tbody = document.getElementById("df-table-body");
+      tbody.innerHTML = filtered.map(r => {
+        const badgeClass = r.status === "Extreme Dunkelflaute"
+          ? "bg-rose-500/20 text-rose-300 border border-rose-500/30"
+          : "bg-amber-500/20 text-amber-300 border border-amber-500/30";
+        const dateDisp = new Date(r.datum + "T12:00:00").toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+
+        return `
+          <tr onclick="jumpToHistDate('${r.datum}')" class="hover:bg-slate-800/70 cursor-pointer transition">
+            <td class="px-4 py-2.5 font-medium text-white">${dateDisp}</td>
+            <td class="px-4 py-2.5"><span class="text-[11px] px-2 py-0.5 rounded-full ${badgeClass}">${r.status}</span></td>
+            <td class="px-4 py-2.5 text-right text-yellow-400">${Number(r.pv_tag_kwh).toFixed(2)} kWh</td>
+            <td class="px-4 py-2.5 text-right font-medium text-white">${Number(r.avg_brutto_ct).toFixed(2)} ct</td>
+            <td class="px-4 py-2.5 text-right text-slate-400">${Number(r.min_brutto_ct).toFixed(1)} / <span class="text-rose-300 font-medium">${Number(r.max_brutto_ct).toFixed(1)}</span></td>
+            <td class="px-4 py-2.5 text-right text-sky-400">${Number(r.spread_ct).toFixed(2)} ct</td>
+            <td class="px-4 py-2.5 text-right text-emerald-400 underline">48h öffnen →</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    loadAllData();
+  </script>
+</body>
+</html>
