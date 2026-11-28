@@ -53,9 +53,9 @@
           <div id="kpi-min-time" class="text-xs text-slate-500 mt-1">–</div>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div class="text-xs text-slate-400">Max. Tages-Spread</div>
+          <div class="text-xs text-slate-400">Max. Tages-Spread & PV-Prognose</div>
           <div id="kpi-max-spread" class="text-2xl font-bold text-sky-400 mt-1">–</div>
-          <div class="text-xs text-slate-500 mt-1">Schwelle: ≥ 7,0 ct/kWh</div>
+          <div id="kpi-pv-forecast-days" class="text-xs text-yellow-400/90 mt-1">PV Heute: – | Morgen: –</div>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <div class="text-xs text-slate-400">Geplante EcoFlow-Ladestunden</div>
@@ -104,9 +104,9 @@
           <div id="hist48-min-time" class="text-xs text-slate-500 mt-1">–</div>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div class="text-xs text-slate-400">Max. Tages-Spread</div>
+          <div class="text-xs text-slate-400">Max. Tages-Spread & PV-Ertrag</div>
           <div id="hist48-max-spread" class="text-2xl font-bold text-sky-400 mt-1">–</div>
-          <div id="hist48-pv-sum" class="text-xs text-slate-500 mt-1">PV-Ertrag 48h: –</div>
+          <div id="hist48-pv-sum" class="text-xs text-yellow-400/90 mt-1">PV Tag 1: – | Tag 2: –</div>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <div class="text-xs text-slate-400">Simulierte EcoFlow-Ladestunden</div>
@@ -165,7 +165,6 @@
           </div>
         </div>
 
-        <!-- Ergebnis-Banner + 3 Vergleichs-Kacheln -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-800/80">
           <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3.5">
             <div class="text-xs text-slate-400">Kosten Festpreis (<span id="sim-lbl-fixed-rate">36,76</span> ct)</div>
@@ -318,18 +317,18 @@
 
     // Saisonale Gewichtung für Netzbezug mit 10,81 kWp PV + 10,2 kWh Speicher + Wärmepumpe (Summe = 1.00)
     const MONTHLY_GRID_WEIGHTS = {
-      1: 0.16,  // Jan (hoher WP-Bedarf, wenig PV)
+      1: 0.16,  // Jan
       2: 0.13,  // Feb
       3: 0.08,  // Mär
       4: 0.04,  // Apr
-      5: 0.02,  // Mai (fast autark)
+      5: 0.02,  // Mai
       6: 0.015, // Jun
       7: 0.015, // Jul
       8: 0.02,  // Aug
       9: 0.04,  // Sep
       10: 0.11, // Okt
       11: 0.17, // Nov
-      12: 0.20  // Dez (höchster Netzbezug)
+      12: 0.20  // Dez
     };
 
     let monthlyData = [];
@@ -338,6 +337,23 @@
     let history48ChartInstance = null;
     let historicalChartInstance = null;
     let dfYearChartInstance = null;
+
+    // Hilfsfunktion: Berechnet die PV-Summe pro Kalendertag im 48h-Array
+    function calculateDailyPvTotals(data) {
+      const dayMap = {};
+      data.forEach(r => {
+        const dayKey = r.timestamp_local.slice(0, 10); // YYYY-MM-DD
+        dayMap[dayKey] = (dayMap[dayKey] || 0) + Number(r.est_yield_total_kwh || 0);
+      });
+      const days = Object.keys(dayMap).sort();
+      return {
+        day1Date: days[0] || null,
+        day1Kwh: days[0] ? dayMap[days[0]] : 0,
+        day2Date: days[1] || null,
+        day2Kwh: days[1] ? dayMap[days[1]] : 0,
+        totalKwh: Object.values(dayMap).reduce((a, b) => a + b, 0)
+      };
+    }
 
     async function fetchSupabaseQuery(endpointWithQuery) {
       const response = await fetch(`${SUPABASE_URL}/rest/v1/${endpointWithQuery}`, {
@@ -506,7 +522,11 @@
       document.getElementById("kpi-min-time").textContent = new Date(minRow.timestamp_local).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + " Uhr";
 
       const maxSpread = Math.max(...data.map(r => Number(r.daily_spread_ct_kwh || 0)));
+      const pvTotals = calculateDailyPvTotals(data);
       document.getElementById("kpi-max-spread").textContent = `${maxSpread.toFixed(2)} ct/kWh`;
+      document.getElementById("kpi-pv-forecast-days").textContent = pvTotals.day2Date
+        ? `PV Heute: ${pvTotals.day1Kwh.toFixed(1)} kWh | Morgen: ${pvTotals.day2Kwh.toFixed(1)} kWh`
+        : `PV Heute: ${pvTotals.day1Kwh.toFixed(1)} kWh`;
 
       const chargeRows = data.filter(r => Number(r.charge_recommended) === 1);
       document.getElementById("kpi-charge-hours").textContent = `${chargeRows.length} Std.`;
@@ -526,7 +546,7 @@
         document.getElementById("hist48-min-price").textContent = "–";
         document.getElementById("hist48-min-time").textContent = "–";
         document.getElementById("hist48-max-spread").textContent = "–";
-        document.getElementById("hist48-pv-sum").textContent = "–";
+        document.getElementById("hist48-pv-sum").textContent = "PV Tag 1: – | Tag 2: –";
         document.getElementById("hist48-charge-hours").textContent = "–";
         document.getElementById("hist48-next-charge").textContent = "–";
         if (history48ChartInstance) history48ChartInstance.destroy();
@@ -544,9 +564,11 @@
       document.getElementById("hist48-min-time").textContent = new Date(minRow.timestamp_local).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " Uhr";
 
       const maxSpread = Math.max(...data.map(r => Number(r.daily_spread_ct_kwh || 0)));
-      const sumPv = data.reduce((s, r) => s + Number(r.est_yield_total_kwh || 0), 0);
+      const pvTotals = calculateDailyPvTotals(data);
       document.getElementById("hist48-max-spread").textContent = `${maxSpread.toFixed(2)} ct/kWh`;
-      document.getElementById("hist48-pv-sum").textContent = `PV-Ertrag 48h: ${sumPv.toFixed(1)} kWh`;
+      document.getElementById("hist48-pv-sum").textContent = pvTotals.day2Date
+        ? `PV Tag 1: ${pvTotals.day1Kwh.toFixed(1)} | Tag 2: ${pvTotals.day2Kwh.toFixed(1)} kWh (Σ ${pvTotals.totalKwh.toFixed(1)})`
+        : `PV Tag 1: ${pvTotals.day1Kwh.toFixed(1)} kWh`;
 
       const chargeRows = data.filter(r => Number(r.charge_recommended) === 1);
       document.getElementById("hist48-charge-hours").textContent = `${chargeRows.length} Std.`;
@@ -579,7 +601,6 @@
       const filtered = selectedYear === "ALL" ? monthlyData : monthlyData.filter(r => String(r.jahr) === selectedYear);
       if (!filtered.length) return;
 
-      // Tarif-Simulator Eingaben auslesen
       const annualKwh = Math.max(0, Number(document.getElementById("sim-kwh").value) || 0);
       const fixedCt = Math.max(0, Number(document.getElementById("sim-fixed-ct").value) || 0);
       document.getElementById("sim-lbl-fixed-rate").textContent = fixedCt.toFixed(2).replace(".", ",");
@@ -594,10 +615,9 @@
         const monthKwh = annualKwh * weight;
         const costFixed = (monthKwh * fixedCt) / 100;
         const costDynRaw = (monthKwh * Number(r.avg_brutto_ct)) / 100;
-        // Arbitrage-Vorteil durch EcoFlow-Speicher: ca. 3 kW Ladeleistung * Ladestunden * (Spread * 0.5) * 0.85 Wirkungsgrad
         const arbitrageSaving = (Number(r.lade_stunden || 0) * 3.0 * (Number(r.avg_spread_ct || 0) * 0.5) * 0.85) / 100;
         const costDynNet = Math.max(0, costDynRaw - arbitrageSaving);
-        const diffEur = costDynNet - costFixed; // Negativ = Dynamisch ist günstiger
+        const diffEur = costDynNet - costFixed;
 
         totalSimKwh += monthKwh;
         totalCostFixedEur += costFixed;
@@ -610,7 +630,6 @@
       const totalCostDynNetEur = Math.max(0, totalCostDynGrossEur - totalArbitrageSavingsEur);
       const totalDiffEur = totalCostDynNetEur - totalCostFixedEur;
 
-      // Simulator-Kacheln aktualisieren
       document.getElementById("sim-cost-fixed").textContent = `${totalCostFixedEur.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
       document.getElementById("sim-kwh-period").textContent = `Basis: ${Math.round(totalSimKwh).toLocaleString("de-DE")} kWh in ${filtered.length} Monaten`;
 
@@ -639,7 +658,6 @@
         verdictSub.textContent = "Beide Tarife liegen praktisch gleichauf";
       }
 
-      // Historische KPI-Kacheln
       const avgPrice = filtered.reduce((s, r) => s + Number(r.avg_brutto_ct), 0) / filtered.length;
       const minPrice = Math.min(...filtered.map(r => Number(r.min_brutto_ct)));
       const maxPrice = Math.max(...filtered.map(r => Number(r.max_brutto_ct)));
@@ -657,7 +675,6 @@
       document.getElementById("hist-charge-sum").textContent = `${sumCharge.toLocaleString("de-DE")} Std.`;
       document.getElementById("hist-charge-kwh").textContent = `≈ ${Math.round(sumCharge * 3).toLocaleString("de-DE")} kWh Netzbezug (bei 3 kW)`;
 
-      // Chart
       const labels = filtered.map(r => r.jahr_monat);
       if (historicalChartInstance) historicalChartInstance.destroy();
       const ctx = document.getElementById("historicalChart").getContext("2d");
@@ -706,7 +723,6 @@
         }
       });
 
-      // Monatstabelle mit Tarif-Differenz
       const tbody = document.getElementById("monthly-table-body");
       tbody.innerHTML = [...enrichedRows].reverse().map(r => {
         const diffColor = r.diffEur < 0 ? "text-emerald-400" : "text-rose-400";
